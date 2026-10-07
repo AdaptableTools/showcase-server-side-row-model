@@ -1,3 +1,6 @@
 [functions]
   directory = "netlify/functions"
-  external_node_modules = ["alasql"]
+  # better-sqlite3 is native and must be installed, not bundled.
+  # The SQL file lives outside this package so the athletes function can seed its database.
+  external_node_modules = ["alasql", "better-sqlite3"]
+  included_files = ["../server/db/olympic_winners.sql"]

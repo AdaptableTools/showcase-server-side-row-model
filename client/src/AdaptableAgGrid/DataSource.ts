@@ -10,11 +10,78 @@ interface PivotFieldEntry {
   aggFunc: string;
 }
 
+function rewriteAutoGroupColumn(node: unknown, groupedColumnId?: string): unknown {
+  if (!groupedColumnId || node == null || typeof node !== 'object') {
+    return node;
+  }
+
+  if (Array.isArray(node)) {
+    return node.map((item) => rewriteAutoGroupColumn(item, groupedColumnId));
+  }
+
+  const astNode = node as { type?: string; args?: unknown[] };
+  if (astNode.type === 'COL' && astNode.args?.[0] === 'ag-Grid-AutoColumn') {
+    return {
+      ...astNode,
+      args: [groupedColumnId, ...astNode.args.slice(1)],
+    };
+  }
+
+  if (!astNode.args) {
+    return node;
+  }
+
+  return {
+    ...astNode,
+    args: astNode.args.map((arg) => rewriteAutoGroupColumn(arg, groupedColumnId)),
+  };
+}
+
+function appendExpressionAst(astNodes: unknown[], ast: unknown, groupedColumnId?: string) {
+  if (ast == null) {
+    return;
+  }
+
+  const nodes = Array.isArray(ast) ? ast : [ast];
+  for (const node of nodes) {
+    astNodes.push(rewriteAutoGroupColumn(node, groupedColumnId));
+  }
+}
+
+// AdapTable 24 stores column filters as expressions. The server evaluates both
+// the grid filter and those column filters from the same AST.
+export const toServerFilterFields = (adaptableApi: AdaptableApi, groupedColumnId?: string) => {
+  const filterState = adaptableApi.stateApi.getAdaptableFilterState();
+  const astNodes: unknown[] = [];
+
+  appendExpressionAst(astNodes, filterState.gridFilterAST, groupedColumnId);
+
+  for (const columnFilter of filterState.columnFilters ?? []) {
+    if (!columnFilter.Expression) {
+      continue;
+    }
+
+    appendExpressionAst(
+      astNodes,
+      adaptableApi.expressionApi.getASTForExpression(columnFilter.Expression),
+      groupedColumnId
+    );
+  }
+
+  return {
+    adaptableFilters: [],
+    gridFilterAST: astNodes.length ? astNodes : undefined,
+  };
+};
+
 export const createDataSource = (adaptableApi: AdaptableApi) => ({
   getRows(params: IServerSideGetRowsParams) {
-    const filterState = adaptableApi.stateApi.getAdaptableFilterState();
     const sortState = adaptableApi.stateApi.getAdaptableSortState();
-    const gridFilterAST = filterState.gridFilterAST;
+    const groupedColumn = params.request.rowGroupCols?.[0];
+    const serverFilters = toServerFilterFields(
+      adaptableApi,
+      groupedColumn?.field ?? groupedColumn?.id
+    );
 
     const sortModel = params.request.sortModel.map((sort: any) => {
       const customSort = sortState.customSorts.find(
@@ -29,15 +96,14 @@ export const createDataSource = (adaptableApi: AdaptableApi) => ({
       return sort;
     });
 
-    if (gridFilterAST) {
-      console.log('gridFilter AST', gridFilterAST);
+    if (serverFilters.gridFilterAST) {
+      console.log('gridFilter AST', serverFilters.gridFilterAST);
     }
 
     const request = {
       ...params.request,
       sortModel,
-      adaptableFilters: filterState.columnFilterDefs,
-      gridFilterAST: filterState.gridFilterAST,
+      ...serverFilters,
       includeSQL: true,
     };
     console.trace('request to server', request);

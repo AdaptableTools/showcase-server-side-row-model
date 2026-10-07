@@ -19,8 +19,7 @@ export const DescriptionComponent = () => {
         <li>
           In particular it demonstrates how when using Server-Side Row Model you can:
           <ul>
-            <li>Evaluate Predicates</li>
-            <li>Evaluate Expressions (used in Queries, Alerts and Calculated Columns)</li>
+            <li>Evaluate Expressions (used in Column Filters, Queries, Alerts and Calculated Columns)</li>
             <li>Create Pivot Layouts</li>
             <li>Provide Custom Sorts</li>
             <li>Get Distinct Column Values</li>
@@ -29,7 +28,7 @@ export const DescriptionComponent = () => {
         </li>
         <li>
           This is done using a mock SQLService which mimics how AdapTableQL works - and which
-          evaluates both Predicates and Expressions.
+          evaluates Expressions.
         </li>
         <li>We also use ExpressionOptions to limit which Expression Functions are available</li>
       </ul>

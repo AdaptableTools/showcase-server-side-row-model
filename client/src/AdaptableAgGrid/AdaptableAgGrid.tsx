@@ -4,10 +4,8 @@ import { LicenseManager, GridOptions, themeQuartz } from 'ag-grid-enterprise';
 import type {
   AdaptableApi,
   AdaptableOptions,
-  BooleanFunctionName,
   AdaptableButton,
   CustomToolbarButtonContext,
-  ModuleExpressionFunctionsContext,
   CustomInFilterValuesContext,
 } from '@adaptabletools/adaptable-react-aggrid';
 import { Adaptable } from '@adaptabletools/adaptable-react-aggrid';
@@ -19,7 +17,7 @@ import { createDataSource, getPermittedValues } from './DataSource.ts';
 
 LicenseManager.setLicenseKey(import.meta.env.VITE_AG_GRID_LICENSE_KEY);
 
-const supportedQueryBooleanOperators: BooleanFunctionName[] = [
+const supportedGridFilterFunctions = new Set([
   'EQ',
   'NEQ',
   'GT',
@@ -34,7 +32,10 @@ const supportedQueryBooleanOperators: BooleanFunctionName[] = [
   'CONTAINS',
   'STARTS_WITH',
   'ENDS_WITH',
-];
+  'COL',
+  'IS_BLANK',
+  'FROM_EUROPE',
+]);
 
 export const AdaptableAgGrid = () => {
   const gridOptions = useMemo<GridOptions<any>>(
@@ -151,42 +152,43 @@ export const AdaptableAgGrid = () => {
           },
         ],
       },
-      predicateOptions: {
-        customPredicateDefs: [
-          // The custom predicate is transformed in a query in index.ts -> getRows().
-          {
-            id: 'superstar',
-            label: 'Superstar',
-            columnScope: { ColumnIds: ['athlete'] },
-            moduleScope: ['columnFilter'],
-            handler: () => true,
-          },
-        ],
-      },
       expressionOptions: {
-        moduleExpressionFunctions: (context: ModuleExpressionFunctionsContext) => {
-          if (context.module === 'GridFilter') {
-            return {
-              systemBooleanFunctions: supportedQueryBooleanOperators,
-              systemScalarFunctions: ['COL', 'IS_BLANK'],
-
-              customBooleanFunctions: {
-                FROM_EUROPE: {
-                  // handled on the server
-                  handler: () => true,
-                  category: 'Custom',
-                  isPredicate: true,
-                  returnType: 'boolean',
-                  description: 'Returns true if country is in Europe',
-                  signatures: ['FROM_EUROPE([country]'],
-                },
-              },
-              systemAggregatedBooleanFunctions: ['COL'],
-              systemAggregatedScalarFunctions: ['COL'],
-              systemObservableFunctions: ['COL'],
-            };
+        // Grid Filter is evaluated on the server, so only offer operators the SQL compiler understands.
+        isExpressionFunctionAvailable: (context) => {
+          if (context.module !== 'GridFilter') {
+            return context.defaultAvailability;
           }
-          return;
+          return supportedGridFilterFunctions.has(context.functionName);
+        },
+        customStandardFunctions: {
+          SUPERSTAR: {
+            // handled on the server
+            handler: () => true,
+            returnType: 'boolean',
+            category: 'custom',
+            label: 'Superstar',
+            description:
+              'Returns true for athletes with more than 2 gold medals, or more than 3 medals in total',
+            signatures: ['SUPERSTAR([athlete])'],
+            operands: [['text']],
+            isAvailable: (context) => {
+              if (context.module !== 'ColumnFilter') {
+                return false;
+              }
+              return !context.column || context.column.columnId === 'athlete';
+            },
+          },
+          FROM_EUROPE: {
+            // handled on the server
+            handler: () => true,
+            returnType: 'boolean',
+            category: 'custom',
+            label: 'From Europe',
+            description: 'Returns true if country is in Europe',
+            signatures: ['FROM_EUROPE([country])'],
+            operands: [['text']],
+            isAvailable: ['GridFilter'],
+          },
         },
       },
       filterOptions: {
@@ -227,9 +229,7 @@ export const AdaptableAgGrid = () => {
                 ColumnIds: ['athlete', 'gold', 'sport', 'year'],
               },
               ReportRowScope: 'ExpressionRows',
-              Query: {
-                BooleanExpression: '[country]="United States" AND [gold]>0',
-              },
+              Expression: '[country]="United States" AND [gold]>0',
             },
           ],
         },
@@ -366,13 +366,7 @@ export const AdaptableAgGrid = () => {
               Scope: {
                 ColumnIds: ['gold'],
               },
-              Rule: {
-                Predicates: [
-                  {
-                    PredicateId: 'Any',
-                  },
-                ],
-              },
+              Rule: 'ANY_CHANGE([gold])',
               MessageType: 'Success',
               AlertProperties: {
                 DisplayNotification: true,
@@ -395,9 +389,7 @@ export const AdaptableAgGrid = () => {
               Scope: {
                 All: true,
               },
-              Rule: {
-                ObservableExpression: 'GRID_CHANGE(COUNT([gold], 3), TIMEFRAME("1h"))',
-              },
+              Rule: 'CHANGE_COUNT{[gold], WITHIN(1h), ALL_ROWS()} >= 3',
               MessageType: 'Info',
               AlertProperties: {
                 DisplayNotification: true,
@@ -423,9 +415,7 @@ export const AdaptableAgGrid = () => {
           CalculatedColumns: [
             {
               ColumnId: 'totalMedals',
-              Query: {
-                ScalarExpression: '[gold] + [silver] + [bronze] ',
-              },
+              Expression: '[gold] + [silver] + [bronze]',
               CalculatedColumnSettings: {
                 DataType: 'number',
                 Filterable: true,
@@ -465,7 +455,7 @@ export const AdaptableAgGrid = () => {
               //   BackColor: '#87cefa',
               //   ForeColor: '#ffffff',
               // },
-              Rule: { BooleanExpression: '[gold] > 1 AND [sport]="Swimming" ' },
+              Rule: '[gold] > 1 AND [sport]="Swimming"',
             },
           ],
         },
@@ -474,7 +464,7 @@ export const AdaptableAgGrid = () => {
           NamedQueries: [
             {
               Name: 'US Golds',
-              BooleanExpression: '[country]="United States" AND [gold] > 1',
+              Expression: '[country]="United States" AND [gold] > 1',
             },
           ],
         },
@@ -493,18 +483,21 @@ export const AdaptableAgGrid = () => {
 
           StyledColumns: [
             {
+              Name: 'Gold',
               ColumnId: 'gold',
               GradientStyle: {
                 CellRanges: [{ Min: 0, Max: 10, Color: '#ffee2e' }],
               },
             },
             {
+              Name: 'Bronze',
               ColumnId: 'bronze',
               GradientStyle: {
                 CellRanges: [{ Min: 0, Max: 10, Color: '#ff9500' }],
               },
             },
             {
+              Name: 'Silver',
               ColumnId: 'silver',
               GradientStyle: {
                 CellRanges: [{ Min: 0, Max: 10, Color: '#d3d3d3' }],

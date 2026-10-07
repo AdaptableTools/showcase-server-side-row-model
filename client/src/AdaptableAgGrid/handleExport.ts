@@ -5,6 +5,7 @@ import type {
   SystemReportName,
 } from '@adaptabletools/adaptable-react-aggrid';
 import type { ExportResultData } from '@adaptabletools/adaptable/src/AdaptableOptions/ExportOptions';
+import { toServerFilterFields } from './DataSource';
 import { API_URL } from './environment';
 
 const REPORTS_HANDLED_CLIENT_SIDE: (SystemReportName | string)[] = [
@@ -45,9 +46,9 @@ export async function handleExport(
     reportColumns,
   };
 
-  if (report.Query?.BooleanExpression) {
+  if (report.Expression) {
     reportConfig.reportQueryAST = context.adaptableApi.expressionApi.getASTForExpression(
-      report.Query.BooleanExpression
+      report.Expression
     );
   }
 
@@ -86,7 +87,6 @@ export async function handleExport(
 async function handlePivotExport(context: ProcessExportContext): Promise<ExportResultData> {
   const { reportFormat } = context;
   const adaptableApi = context.adaptableApi;
-  const filterState = adaptableApi.stateApi.getAdaptableFilterState();
   const layout = adaptableApi.layoutApi.getCurrentLayout() as any;
 
   const pivotCols = (layout.PivotColumns ?? []).map((id: string) => ({ id, field: id }));
@@ -107,8 +107,7 @@ async function handlePivotExport(context: ProcessExportContext): Promise<ExportR
     valueCols,
     groupKeys: [],
     sortModel: [],
-    adaptableFilters: filterState.columnFilterDefs,
-    gridFilterAST: filterState.gridFilterAST,
+    ...toServerFilterFields(adaptableApi, rowGroupCols[0]?.id),
     includeSQL: true,
   };
 

@@ -9,8 +9,7 @@ It is a copy of the demo example provided in [Adaptable Docs](https://www.adapta
 
 In particular the demo shows how - with very little custom code - you are still able to leverage key features in AdapTable while using the Server-Side Row Model, including:
 
-- [Evaluating Predicates](https://www.adaptabletools.com/docs/adaptable-predicate) (primarily used in [Column Filters](https://www.adaptabletools.com/docs/handbook-column-filter))
-- [Evaluating Expressions](https://www.adaptabletools.com/docs/adaptable-ql-expression) (used extensively in AdapTable e.g. for Grid Filter, Alerts and Calculated Columns)
+- [Evaluating Expressions](https://www.adaptabletools.com/docs/adaptable-ql-expression) (used extensively in AdapTable e.g. for Column and Grid Filter, Alerts and Calculated Columns)
 - [Providing Distinct Values to In Filter](https://www.adaptabletools.com/docs/handbook-column-filter-in-filter)
 - [Pivot Layouts](https://www.adaptabletools.com/docs/handbook-layouts-pivot)
 - [Custom Sorts](https://www.adaptabletools.com/docs/handbook-sorting-custom)

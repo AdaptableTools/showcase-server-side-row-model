@@ -522,6 +522,12 @@ function compileAstNode(node: unknown): SqlStatement {
       return statement(`"country" IN (${countriesInEurope.map(() => '?').join(', ')})`, [
         ...countriesInEurope,
       ]);
+    case 'DATE':
+      return statement('date(?)', [String(args[0] ?? '')]);
+    case 'TODAY':
+      return statement("date('now', 'localtime')");
+    case 'SUPERSTAR':
+      return statement(`"gold" > 2 OR ("gold" + "silver" + "bronze") > 3`);
     default:
       return statement('');
   }
