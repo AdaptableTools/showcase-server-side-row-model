@@ -29,6 +29,22 @@ function attachCustomFunctions(sqlite: Database.Database) {
       }
     }
   );
+
+  sqlite.function(
+    'regexp_cs',
+    { deterministic: true },
+    (pattern: string, value: string | null | undefined) => {
+      if (value === null || value === undefined) {
+        return 0;
+      }
+
+      try {
+        return new RegExp(pattern).test(String(value)) ? 1 : 0;
+      } catch {
+        return 0;
+      }
+    }
+  );
 }
 
 export function createDatabaseContext(dbPath: string = defaultDbPath): DatabaseContext {

@@ -141,6 +141,233 @@ describe('SQLite node server API', () => {
     );
   });
 
+  it('evaluates NOT_IN, NOT_CONTAINS, and IS_NOT_BLANK expressions', async () => {
+    const response = await request(app)
+      .post('/athletes/api')
+      .send({
+        adaptableFilters: [],
+        endRow: 20,
+        gridFilterAST: {
+          type: 'AND',
+          args: [
+            {
+              type: 'NOT_IN',
+              args: [
+                { type: 'COL', args: ['sport'] },
+                ['Swimming', 'Athletics'],
+              ],
+            },
+            {
+              type: 'AND',
+              args: [
+                {
+                  type: 'NOT_CONTAINS',
+                  args: [{ type: 'COL', args: ['athlete'] }, 'Michael'],
+                },
+                {
+                  type: 'IS_NOT_BLANK',
+                  args: [{ type: 'COL', args: ['athlete'] }],
+                },
+              ],
+            },
+          ],
+        },
+        groupKeys: [],
+        pivotCols: [],
+        pivotMode: false,
+        rowGroupCols: [],
+        sortModel: [],
+        startRow: 0,
+        valueCols: [],
+      });
+
+    assert.equal(response.status, 200);
+    assert.ok(response.body.rows.length > 0);
+    assert.ok(
+      response.body.rows.every(
+        (row: { athlete: string; sport: string }) =>
+          row.sport !== 'Swimming' &&
+          row.sport !== 'Athletics' &&
+          !row.athlete.includes('Michael') &&
+          row.athlete.trim() !== ''
+      )
+    );
+  });
+
+  it('evaluates a case-sensitive REGEX expression', async () => {
+    const matched = await request(app)
+      .post('/athletes/api')
+      .send({
+        adaptableFilters: [],
+        endRow: 10,
+        gridFilterAST: {
+          type: 'REGEX',
+          args: [{ type: 'COL', args: ['athlete'] }, '^Michael'],
+        },
+        groupKeys: [],
+        pivotCols: [],
+        pivotMode: false,
+        rowGroupCols: [],
+        sortModel: [],
+        startRow: 0,
+        valueCols: [],
+      });
+
+    assert.equal(matched.status, 200);
+    assert.ok(matched.body.rows.length > 0);
+    assert.ok(
+      matched.body.rows.every((row: { athlete: string }) => row.athlete.startsWith('Michael'))
+    );
+
+    const unmatched = await request(app)
+      .post('/athletes/api')
+      .send({
+        adaptableFilters: [],
+        endRow: 10,
+        gridFilterAST: {
+          type: 'REGEX',
+          args: [{ type: 'COL', args: ['athlete'] }, '^michael'],
+        },
+        groupKeys: [],
+        pivotCols: [],
+        pivotMode: false,
+        rowGroupCols: [],
+        sortModel: [],
+        startRow: 0,
+        valueCols: [],
+      });
+
+    assert.equal(unmatched.status, 200);
+    assert.equal(unmatched.body.rows.length, 0);
+  });
+
+  it('evaluates IS_POSITIVE and IS_NEGATIVE expressions', async () => {
+    const positive = await request(app)
+      .post('/athletes/api')
+      .send({
+        adaptableFilters: [],
+        endRow: 10,
+        gridFilterAST: { type: 'IS_POSITIVE', args: [{ type: 'COL', args: ['gold'] }] },
+        groupKeys: [],
+        pivotCols: [],
+        pivotMode: false,
+        rowGroupCols: [],
+        sortModel: [],
+        startRow: 0,
+        valueCols: [],
+      });
+
+    assert.equal(positive.status, 200);
+    assert.ok(positive.body.rows.length > 0);
+    assert.ok(positive.body.rows.every((row: { gold: number }) => row.gold > 0));
+
+    const negative = await request(app)
+      .post('/athletes/api')
+      .send({
+        adaptableFilters: [],
+        endRow: 10,
+        gridFilterAST: { type: 'IS_NEGATIVE', args: [{ type: 'COL', args: ['gold'] }] },
+        groupKeys: [],
+        pivotCols: [],
+        pivotMode: false,
+        rowGroupCols: [],
+        sortModel: [],
+        startRow: 0,
+        valueCols: [],
+      });
+
+    assert.equal(negative.status, 200);
+    assert.equal(negative.body.rows.length, 0);
+
+    const zero = await request(app)
+      .post('/athletes/api')
+      .send({
+        adaptableFilters: [],
+        endRow: 10,
+        gridFilterAST: { type: 'IS_POSITIVE', args: [0] },
+        groupKeys: [],
+        pivotCols: [],
+        pivotMode: false,
+        rowGroupCols: [],
+        sortModel: [],
+        startRow: 0,
+        valueCols: [],
+      });
+
+    assert.equal(zero.status, 200);
+    assert.equal(zero.body.rows.length, 0);
+  });
+
+  it('evaluates SUM and SUB expressions from + and -', async () => {
+    const summed = await request(app)
+      .post('/athletes/api')
+      .send({
+        adaptableFilters: [],
+        endRow: 10,
+        gridFilterAST: {
+          type: 'GT',
+          args: [
+            {
+              type: 'SUM',
+              args: [
+                { type: 'COL', args: ['gold'] },
+                { type: 'COL', args: ['silver'] },
+              ],
+            },
+            3,
+          ],
+        },
+        groupKeys: [],
+        pivotCols: [],
+        pivotMode: false,
+        rowGroupCols: [],
+        sortModel: [],
+        startRow: 0,
+        valueCols: [],
+      });
+
+    assert.equal(summed.status, 200);
+    assert.ok(summed.body.rows.length > 0);
+    assert.ok(
+      summed.body.rows.every((row: { gold: number; silver: number }) => row.gold + row.silver > 3)
+    );
+
+    const subtracted = await request(app)
+      .post('/athletes/api')
+      .send({
+        adaptableFilters: [],
+        endRow: 10,
+        gridFilterAST: {
+          type: 'GT',
+          args: [
+            {
+              type: 'SUB',
+              args: [
+                { type: 'COL', args: ['gold'] },
+                { type: 'COL', args: ['silver'] },
+              ],
+            },
+            1,
+          ],
+        },
+        groupKeys: [],
+        pivotCols: [],
+        pivotMode: false,
+        rowGroupCols: [],
+        sortModel: [],
+        startRow: 0,
+        valueCols: [],
+      });
+
+    assert.equal(subtracted.status, 200);
+    assert.ok(subtracted.body.rows.length > 0);
+    assert.ok(
+      subtracted.body.rows.every(
+        (row: { gold: number; silver: number }) => row.gold - row.silver > 1
+      )
+    );
+  });
+
   it('returns pivot data and pivot field metadata', async () => {
     const response = await request(app)
       .post('/athletes/api/query')
@@ -330,5 +557,55 @@ describe('SQLite node server API', () => {
     );
     assert.ok(response.body.pivotFields.some((f: any) => f.valueColumn === 'gold'));
     assert.ok(response.body.pivotFields.some((f: any) => f.valueColumn === 'silver'));
+  });
+
+  it('evaluates date expression functions against date_iso', async () => {
+    const query = (gridFilterAST: unknown) =>
+      request(app).post('/athletes/api/query').send({
+        adaptableFilters: [],
+        endRow: 5,
+        gridFilterAST,
+        groupKeys: [],
+        pivotCols: [],
+        pivotMode: false,
+        rowGroupCols: [],
+        sortModel: [],
+        startRow: 0,
+        valueCols: [],
+      });
+
+    const dateColumn = { type: 'COL', args: ['date'] };
+
+    const sameDay = await query({
+      type: 'IS_SAME_DAY',
+      args: [dateColumn, { type: 'DATE', args: [2008, 8, 24] }],
+    });
+    assert.equal(sameDay.status, 200);
+    assert.ok(sameDay.body.rows.length > 0);
+    assert.ok(sameDay.body.rows.every((row: { date_iso: string }) => row.date_iso === '2008-08-24'));
+
+    const differentDay = await query({
+      type: 'IS_DIFFERENT_DAY',
+      args: [dateColumn, { type: 'DATE', args: ['2008-08-24'] }],
+    });
+    assert.equal(differentDay.status, 200);
+    assert.ok(differentDay.body.rows.length > 0);
+    assert.ok(
+      differentDay.body.rows.every((row: { date_iso: string }) => row.date_iso !== '2008-08-24')
+    );
+
+    const past = await query({ type: 'IS_BEFORE_TODAY', args: [dateColumn] });
+    assert.equal(past.status, 200);
+    assert.ok(past.body.rows.length > 0);
+
+    for (const type of ['IS_TODAY', 'IS_YESTERDAY', 'IS_TOMORROW', 'IS_AFTER_TODAY', 'IS_FUTURE', 'IS_HOLIDAY', 'IS_WORKDAY', 'IS_NEXT_WORKDAY', 'IS_PREV_WORKDAY', 'IS_THIS_WEEK', 'IS_THIS_MONTH', 'IS_THIS_QUARTER', 'IS_THIS_YEAR']) {
+      const response = await query({ type, args: [dateColumn] });
+      assert.equal(response.status, 200, type);
+      assert.equal(response.body.rows.length, 0, type);
+    }
+
+    const isPast = await query({ type: 'IS_PAST', args: [dateColumn] });
+    assert.equal(isPast.status, 200);
+    assert.ok(isPast.body.rows.length > 0);
   });
 });

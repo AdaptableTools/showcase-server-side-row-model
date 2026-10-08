@@ -423,6 +423,81 @@ function buildFilterStatement(filter: AdaptableFilter): SqlStatement {
   }
 }
 
+const sqliteToday = `date('now', 'localtime')`;
+const sqliteNow = `datetime('now', 'localtime')`;
+
+/** Next weekday after today. Weekends are Saturday and Sunday; no holidays are configured. */
+const sqliteNextWorkday = `CASE CAST(strftime('%w', ${sqliteToday}) AS integer)
+  WHEN 5 THEN date(${sqliteToday}, '+3 days')
+  WHEN 6 THEN date(${sqliteToday}, '+2 days')
+  ELSE date(${sqliteToday}, '+1 day')
+END`;
+
+/** Previous weekday before today. Weekends are Saturday and Sunday; no holidays are configured. */
+const sqlitePrevWorkday = `CASE CAST(strftime('%w', ${sqliteToday}) AS integer)
+  WHEN 0 THEN date(${sqliteToday}, '-2 days')
+  WHEN 1 THEN date(${sqliteToday}, '-3 days')
+  ELSE date(${sqliteToday}, '-1 day')
+END`;
+
+function membershipValues(args: unknown[]): SqlParam[] {
+  const list = args[1];
+
+  if (Array.isArray(list)) {
+    return list as SqlParam[];
+  }
+
+  if (list && typeof list === 'object' && (list as { type?: string }).type === 'TO_ARRAY') {
+    return ((list as { args?: unknown[] }).args ?? []) as SqlParam[];
+  }
+
+  return args.slice(1) as SqlParam[];
+}
+
+function compileDateValue(node: unknown): SqlStatement {
+  if (node && typeof node === 'object') {
+    const ast = node as { args?: unknown[]; type?: string };
+    if (ast.type === 'COL') {
+      const columnId = String(ast.args?.[0] ?? '');
+      if (columnId === 'date' || columnId === 'dateIso' || columnId === 'date_iso') {
+        return statement('date("date_iso")');
+      }
+    }
+  }
+
+  return compileAstNode(node);
+}
+
+function withDate(
+  node: unknown,
+  occurrences: number,
+  render: (dateSql: string) => string
+): SqlStatement {
+  const date = compileDateValue(node);
+  const params: SqlParam[] = [];
+
+  for (let index = 0; index < occurrences; index += 1) {
+    params.push(...date.params);
+  }
+
+  return statement(render(date.text), params);
+}
+
+function compileDateParts(year: SqlStatement, month: SqlStatement, day: SqlStatement): SqlStatement {
+  return statement(
+    `date(printf('%04d-01-01', ${year.text}), printf('%+d months', (${month.text}) - 1), printf('%+d days', (${day.text}) - 1))`,
+    [...year.params, ...month.params, ...day.params]
+  );
+}
+
+function compileLiteralOrNode(arg: unknown): SqlStatement {
+  if (arg && typeof arg === 'object') {
+    return compileAstNode(arg);
+  }
+
+  return statement('?', [Number(arg)]);
+}
+
 function compileAstNode(node: unknown): SqlStatement {
   if (node === null) {
     return statement('NULL');
@@ -453,6 +528,17 @@ function compileAstNode(node: unknown): SqlStatement {
     return statement(`(${left.text} ${operator} ${right.text})`, [...left.params, ...right.params]);
   };
 
+  const arithmeticOp = (operator: string) => {
+    const parts = args.map((arg) => compileAstNode(arg)).filter((part) => part.text.length > 0);
+    if (!parts.length) {
+      return statement('NULL');
+    }
+    return statement(
+      `(${parts.map((part) => part.text).join(` ${operator} `)})`,
+      parts.flatMap((part) => part.params)
+    );
+  };
+
   switch (astNode.type) {
     case 'COL':
       return statement(quoteIdentifier(String(args[0])));
@@ -468,6 +554,10 @@ function compileAstNode(node: unknown): SqlStatement {
       return binaryOp('>=');
     case 'LTE':
       return binaryOp('<=');
+    case 'SUM':
+      return arithmeticOp('+');
+    case 'SUB':
+      return arithmeticOp('-');
     case 'OR':
       return binaryOp('OR');
     case 'AND':
@@ -488,7 +578,7 @@ function compileAstNode(node: unknown): SqlStatement {
     }
     case 'IN': {
       const target = compileAstNode(args[0]);
-      const values = Array.isArray(args[1]) ? (args[1] as SqlParam[]) : [];
+      const values = membershipValues(args);
 
       if (!values.length) {
         return statement('1 = 0');
@@ -499,14 +589,59 @@ function compileAstNode(node: unknown): SqlStatement {
         ...values,
       ]);
     }
+    case 'NOT_IN': {
+      const target = compileAstNode(args[0]);
+      const values = membershipValues(args);
+
+      if (!values.length) {
+        return statement('1 = 1');
+      }
+
+      return statement(
+        `(${target.text} IS NULL OR ${target.text} NOT IN (${values.map(() => '?').join(', ')}))`,
+        [...target.params, ...values]
+      );
+    }
     case 'IS_BLANK': {
       const target = compileAstNode(args[0]);
       return statement(`(${target.text} IS NULL OR ${target.text} = '')`, target.params);
+    }
+    case 'IS_NOT_BLANK': {
+      const target = compileAstNode(args[0]);
+      return statement(
+        `(${target.text} IS NOT NULL AND TRIM(${target.text}) != '')`,
+        [...target.params, ...target.params]
+      );
     }
     case 'CONTAINS': {
       const target = compileAstNode(args[0]);
       const value = args[1];
       return statement(`${target.text} LIKE ?`, [...target.params, `%${String(value ?? '')}%`]);
+    }
+    case 'NOT_CONTAINS': {
+      const target = compileAstNode(args[0]);
+      const value = args[1];
+      return statement(`(${target.text} IS NULL OR ${target.text} NOT LIKE ?)`, [
+        ...target.params,
+        `%${String(value ?? '')}%`,
+      ]);
+    }
+    case 'REGEX': {
+      const target = compileAstNode(args[0]);
+      const pattern = compileAstNode(args[1]);
+      return statement(`regexp_cs(${pattern.text}, COALESCE(${target.text}, '')) = 1`, [
+        ...pattern.params,
+        ...target.params,
+      ]);
+    }
+    case 'IS_POSITIVE':
+    case 'IS_NEGATIVE': {
+      const value = compileAstNode(args[0]);
+      const operator = astNode.type === 'IS_POSITIVE' ? '>' : '<';
+      return statement(
+        `(typeof(${value.text}) IN ('integer', 'real') AND ${value.text} ${operator} 0)`,
+        [...value.params, ...value.params]
+      );
     }
     case 'STARTS_WITH': {
       const target = compileAstNode(args[0]);
@@ -522,10 +657,81 @@ function compileAstNode(node: unknown): SqlStatement {
       return statement(`"country" IN (${countriesInEurope.map(() => '?').join(', ')})`, [
         ...countriesInEurope,
       ]);
-    case 'DATE':
+    case 'IS_TODAY':
+      return withDate(args[0], 1, (dateSql) => `(${dateSql} = ${sqliteToday})`);
+    case 'IS_YESTERDAY':
+      return withDate(args[0], 1, (dateSql) => `(${dateSql} = date(${sqliteToday}, '-1 day'))`);
+    case 'IS_TOMORROW':
+      return withDate(args[0], 1, (dateSql) => `(${dateSql} = date(${sqliteToday}, '+1 day'))`);
+    case 'IS_BEFORE_TODAY':
+      return withDate(args[0], 1, (dateSql) => `(${dateSql} < ${sqliteToday})`);
+    case 'IS_AFTER_TODAY':
+      return withDate(args[0], 1, (dateSql) => `(${dateSql} > ${sqliteToday})`);
+    case 'IS_PAST':
+      return withDate(args[0], 1, (dateSql) => `(datetime(${dateSql}) < ${sqliteNow})`);
+    case 'IS_FUTURE':
+      return withDate(args[0], 1, (dateSql) => `(datetime(${dateSql}) > ${sqliteNow})`);
+    case 'IS_THIS_WEEK':
+      return withDate(
+        args[0],
+        2,
+        (dateSql) =>
+          `(${dateSql} >= date(${sqliteToday}, '-' || strftime('%w', ${sqliteToday}) || ' days') AND ${dateSql} < date(date(${sqliteToday}, '-' || strftime('%w', ${sqliteToday}) || ' days'), '+7 days'))`
+      );
+    case 'IS_THIS_MONTH':
+      return withDate(
+        args[0],
+        1,
+        (dateSql) => `(strftime('%Y-%m', ${dateSql}) = strftime('%Y-%m', ${sqliteToday}))`
+      );
+    case 'IS_THIS_QUARTER':
+      return withDate(
+        args[0],
+        2,
+        (dateSql) =>
+          `(strftime('%Y', ${dateSql}) = strftime('%Y', ${sqliteToday}) AND ((CAST(strftime('%m', ${dateSql}) AS integer) - 1) / 3) = ((CAST(strftime('%m', ${sqliteToday}) AS integer) - 1) / 3))`
+      );
+    case 'IS_THIS_YEAR':
+      return withDate(
+        args[0],
+        1,
+        (dateSql) => `(strftime('%Y', ${dateSql}) = strftime('%Y', ${sqliteToday}))`
+      );
+    case 'IS_WORKDAY':
+      return withDate(
+        args[0],
+        1,
+        (dateSql) => `(CAST(strftime('%w', ${dateSql}) AS integer) NOT IN (0, 6))`
+      );
+    case 'IS_HOLIDAY':
+      return statement('(1 = 0)');
+    case 'IS_NEXT_WORKDAY':
+      return withDate(args[0], 1, (dateSql) => `(${dateSql} = ${sqliteNextWorkday})`);
+    case 'IS_PREV_WORKDAY':
+      return withDate(args[0], 1, (dateSql) => `(${dateSql} = ${sqlitePrevWorkday})`);
+    case 'IS_SAME_DAY': {
+      const left = compileDateValue(args[0]);
+      const right = compileDateValue(args[1]);
+      return statement(`(${left.text} = ${right.text})`, [...left.params, ...right.params]);
+    }
+    case 'IS_DIFFERENT_DAY': {
+      const left = compileDateValue(args[0]);
+      const right = compileDateValue(args[1]);
+      return statement(`(${left.text} IS NOT ${right.text})`, [...left.params, ...right.params]);
+    }
+    case 'DATE': {
+      if (args.length >= 3) {
+        return compileDateParts(
+          compileLiteralOrNode(args[0]),
+          compileLiteralOrNode(args[1]),
+          compileLiteralOrNode(args[2])
+        );
+      }
       return statement('date(?)', [String(args[0] ?? '')]);
+    }
+    case 'CURRENT_DAY':
     case 'TODAY':
-      return statement("date('now', 'localtime')");
+      return statement(sqliteToday);
     case 'SUPERSTAR':
       return statement(`"gold" > 2 OR ("gold" + "silver" + "bronze") > 3`);
     default:
