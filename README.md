@@ -24,6 +24,13 @@ Additionally, the example includes a small subset of the huge number of other fe
 - [Layouts](https://www.adaptabletools.com/docs/handbook-layouts)
 - [Custom Toolbars](https://www.adaptabletools.com/docs/ui-dashboard-custom-toolbars)
 
+## Versions and Dependencies
+
+The demo is built using these key packages:
+
+- [AdapTable](https://www.adaptabletools.com) version 24.0
+- [AG Grid](https://www.ag-grid.com) version 36.2
+
 ## Usage
 
 - Clone the project
