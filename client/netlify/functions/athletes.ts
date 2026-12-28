@@ -10,7 +10,11 @@ import {
 } from '../../../server/src/contracts/api.js';
 import type { OlympicWinnersService } from '../../../server/src/services/olympicWinnersService.js';
 
-const functionDir = path.dirname(fileURLToPath(import.meta.url));
+const functionDir = import.meta.url
+  ? path.dirname(fileURLToPath(import.meta.url))
+  : typeof __dirname === 'string'
+    ? __dirname
+    : process.cwd();
 
 const corsHeaders = {
   'Access-Control-Allow-Methods': 'GET,HEAD,PUT,PATCH,POST,DELETE',

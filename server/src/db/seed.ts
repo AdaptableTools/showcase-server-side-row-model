@@ -105,7 +105,7 @@ export function ensureDatabaseReady(sqlite: Database.Database, options: SeedOpti
 }
 
 function isDirectExecution() {
-  if (!process.argv[1]) {
+  if (!process.argv[1] || !import.meta.url) {
     return false;
   }
 

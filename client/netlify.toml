@@ -1,6 +1,8 @@
 [functions]
   directory = "netlify/functions"
   # better-sqlite3 is native and must be installed, not bundled.
+  # drizzle-orm and zod are imported from ../server/src/ (which has no server/node_modules on Netlify
+  # when base = "client") and are installed in client/node_modules.
   # The SQL file lives outside this package so the athletes function can seed its database.
-  external_node_modules = ["alasql", "better-sqlite3"]
+  external_node_modules = ["alasql", "better-sqlite3", "drizzle-orm", "zod"]
   included_files = ["../server/db/olympic_winners.sql"]
