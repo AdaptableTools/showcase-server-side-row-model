@@ -10,11 +10,11 @@
     "format": "prettier --write \"src/**/*.{js,jsx,ts,tsx,json,css,scss,md}\""
   },
   "dependencies": {
-    "@adaptabletools/adaptable-react-aggrid": "24.1.0",
+    "@adaptabletools/adaptable-react-aggrid": "~24.1.0",
     "@netlify/functions": "1.0.0",
-    "ag-charts-enterprise": "14.3.0",
-    "ag-grid-enterprise": "36.3.0",
-    "ag-grid-react": "36.3.0",
+    "ag-charts-enterprise": "~14.3.0",
+    "ag-grid-enterprise": "~36.3.0",
+    "ag-grid-react": "~36.3.0",
     "alasql": "1.7.3",
     "better-sqlite3": "^12.11.1",
     "drizzle-orm": "^0.44.7",
