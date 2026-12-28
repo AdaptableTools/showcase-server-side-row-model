@@ -28,8 +28,8 @@ Additionally, the example includes a small subset of the huge number of other fe
 
 The demo is built using these key packages:
 
-- [AdapTable](https://www.adaptabletools.com) version 24.0
-- [AG Grid](https://www.ag-grid.com) version 36.2
+- [AdapTable](https://www.adaptabletools.com) version 24.1
+- [AG Grid](https://www.ag-grid.com) version 36.3
 
 ## Usage
 
