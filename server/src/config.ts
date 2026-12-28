@@ -1,8 +1,11 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const currentFilePath = fileURLToPath(import.meta.url);
-const currentDir = path.dirname(currentFilePath);
+const currentDir = import.meta.url
+  ? path.dirname(fileURLToPath(import.meta.url))
+  : typeof __dirname === 'string'
+    ? __dirname
+    : process.cwd();
 
 export const packageRoot = path.resolve(currentDir, '..');
 export const dataDir = path.join(packageRoot, 'data');
